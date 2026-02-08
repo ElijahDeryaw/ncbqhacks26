@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>COWORKER_CHECKIN_DEMO</title>
+    <style>
+        /* --- BACKGROUND TERMINAL (High Stress/Dark Mode) --- */
+        :root {
+            --bg: #050505;
+            --panel: #0a0a0a;
+            --border: #1a1a1a;
+            --text-muted: #555;
+            --text-main: #888;
+            --text-bright: #eee;
+            --bull: #00E396; 
+            --bear: #FF4560;
+            
+            /* WIDGET VARIABLES (Human/Professional) */
+            --ft-bg: #FFFFFF;
+            --ft-text: #1F2937; /* Soft Black */
+            --ft-sub: #6B7280;  /* Cool Gray */
+            --ft-accent: #2563EB; /* Trust Blue */
+            --ft-border: #F3F4F6;
+            --ft-radius: 12px;
+            --ft-shadow: 0 10px 40px -10px rgba(0,0,0,0.15);
+        }
+
+        body, html {
+            margin: 0; padding: 0; height: 100%;
+            background: var(--bg);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: var(--text-main);
+            overflow: hidden;
+        }
+
+        /* --- TERMINAL LAYOUT --- */
+        #app {
+            display: grid;
+            grid-template-columns: 1fr 340px;
+            grid-template-rows: 40px 1fr 180px;
+            height: 100vh;
+            transition: filter 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        header {
+            grid-column: span 2; border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; padding: 0 20px;
+            font-size: 11px; letter-spacing: 1px; background: var(--panel);
+            font-family: 'Consolas', monospace;
+        }
+
+        #chart-area { position: relative; border-right: 1px solid var(--border); background: var(--bg); overflow: hidden; }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        aside {
+            grid-row: span 2; background: var(--panel);
+            display: flex; flex-direction: column; border-left: 1px solid var(--border);
+            font-family: 'Consolas', monospace;
+        }
+
+        .panel-label {
+            padding: 12px 16px; font-size: 11px;
+            background: #0f0f0f; border-bottom: 1px solid var(--border);
+            color: var(--text-muted); font-weight: bold; letter-spacing: 0.5px;
+        }
+        .list-box { flex-grow: 1; padding: 12px; font-size: 12px; overflow: hidden; }
+        .row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+
+        footer {
+            grid-column: span 2; border-top: 1px solid var(--border);
+            display: grid; grid-template-columns: 250px 1fr 320px;
+            padding: 20px; gap: 20px; background: var(--panel);
+            font-family: 'Consolas', monospace;
+        }
+        #livePrice { font-size: 32px; font-weight: bold; line-height: 1; color: var(--text-bright); }
+        input { background: #000; border: 1px solid var(--border); padding: 10px; color: #fff; width: 120px; font-family: 'Consolas', monospace;}
+        
+        button.trade {
+            padding: 15px 40px; border: none; cursor: pointer; font-weight: bold;
+            color: #000; transition: transform 0.1s; font-family: 'Consolas', monospace;
+        }
+        button.buy { background: var(--bull); }
+        button.sell { background: var(--bear); color: #fff; }
+        button.trade:active { transform: scale(0.98); }
+
+
+        /* --- THE HUMAN WIDGET --- */
+        #widget-container {
+            position: fixed; top: 24px; right: 24px; width: 360px;
+            z-index: 9999; perspective: 1000px; pointer-events: none;
+        }
+
+        .app-card {
+            background: var(--ft-bg);
+            border: 1px solid var(--ft-border);
+            border-radius: var(--ft-radius);
+            padding: 28px;
+            box-shadow: var(--ft-shadow);
+            opacity: 0; transform: translateY(-10px);
+            transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            position: relative; overflow: hidden; pointer-events: auto;
+            color: var(--ft-text);
+        }
+
+        .app-card.active { opacity: 1; transform: translateY(0); }
+
+        .view-section { display: none; flex-direction: column; animation: fadeIn 0.4s ease forwards; }
+        .view-section.active { display: flex; }
+
+        /* Icon: Soft, Human, Insightful */
+        .icon-wrapper {
+            width: 40px; height: 40px;
+            background: #EFF6FF; /* Soft Blue */
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            color: #3B82F6;
+            margin-bottom: 16px;
+        }
+
+        .headline {
+            font-size: 18px; font-weight: 600; color: #111827;
+            margin-bottom: 8px; letter-spacing: -0.02em;
+        }
+
+        .body-text {
+            font-size: 15px; line-height: 1.6; color: #4B5563;
+            margin-bottom: 24px;
+        }
+
+        /* Insight Box: Looks like a note, not a warning */
+        .insight-box {
+            background: #F9FAFB;
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-bottom: 20px;
+            display: flex; align-items: center; gap: 12px;
+        }
+        .insight-stat { font-weight: 600; color: #111827; font-family: 'Consolas', monospace; }
+        .insight-label { font-size: 13px; color: #6B7280; flex-grow: 1; }
+
+        /* Buttons: Friendly */
+        .btn-primary {
+            width: 100%; padding: 14px;
+            background: #111827; color: white;
+            border: none; border-radius: 8px;
+            font-size: 14px; font-weight: 500;
+            cursor: pointer; transition: background 0.2s;
+        }
+        .btn-primary:hover { background: #000; }
+
+        .btn-ghost {
+            width: 100%; padding: 12px;
+            background: transparent; color: #6B7280;
+            border: none; margin-top: 8px;
+            font-size: 13px; cursor: pointer;
+        }
+        .btn-ghost:hover { color: #111827; }
+
+        /* Breathing Viz: Calm Circles */
+        .breath-viz {
+            height: 180px; display: flex; align-items: center; justify-content: center; position: relative;
+        }
+        .circle {
+            position: absolute; border-radius: 50%;
+            background: #EFF6FF;
+            width: 20px; height: 20px; opacity: 1;
+            transform: scale(1);
+        }
+        .breath-label {
+            position: absolute; font-size: 16px; font-weight: 500; color: #374151;
+        }
+
+        /* Summary */
+        .summary-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+        .summary-icon { color: #10B981; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    </style>
+</head>
+<body>
+
+    <!-- BACKGROUND TRADING APP -->
+    <div id="app">
+        <header>
+            <span style="color: var(--bull); margin-right: 10px;">● LIVE</span> 
+            GLOBAL_MKTS :: VOL_HIGH :: 3ms
+        </header>
+        <main id="chart-area"><canvas id="candleCanvas"></canvas></main>
+        <aside>
+            <div class="panel-label">ORDER_BOOK</div>
+            <div class="list-box" id="orderBook"></div>
+            <div class="panel-label">RECENT_TRADES</div>
+            <div class="list-box" id="tradeHistory"></div>
+        </aside>
+        <footer>
+            <div class="price-hero">
+                <div id="livePrice">00000.00</div>
+                <div style="font-size: 10px; color: var(--text-muted); margin-top: 5px;">BTC/USD PERP</div>
+            </div>
+            <div class="controls" style="display: flex; gap:10px; align-items: center;">
+                <input type="number" value="1.0">
+                <button class="trade buy" onclick="exec('BUY')">LONG</button>
+                <button class="trade sell" onclick="exec('SHORT')">SHORT</button>
+            </div>
+            <div style="font-size: 10px; color: var(--text-muted); text-align: right;">
+                LEVERAGE: 10x<br>MODE: ISOLATED
+            </div>
+        </footer>
+    </div>
+
+    <!-- THE HUMAN WIDGET -->
+    <div id="widget-container">
+        <div class="app-card" id="main-card">
+            
+            <!-- VIEW 1: CHECK-IN -->
+            <div class="view-section active" id="view-checkin">
+                <div class="icon-wrapper">
+                    <!-- Sparkle Icon -->
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
+                </div>
+
+                <div class="headline">Elijah, you seem overwhelmed.</div>
+                
+                <div class="body-text">
+                    I noticed things are moving pretty fast right now. Your recent entries match patterns of <strong>Revenge Trading</strong>.
+                </div>
+
+                <div class="insight-box">
+                    <div style="width: 4px; height: 4px; background: #EF4444; border-radius: 50%;"></div>
+                    <div class="insight-label">Entries in last 60 seconds</div>
+                    <div class="insight-stat">12</div>
+                </div>
+
+                <button class="btn-primary" onclick="startBreathing()">Let's cool down</button>
+                <button class="btn-ghost" onclick="closeWidget()">I'm okay, thanks</button>
+            </div>
+
+            <!-- VIEW 2: BREATHING -->
+            <div class="view-section" id="view-breath">
+                <div class="breath-viz" id="viz-container">
+                    <div class="circle" id="c1"></div>
+                    <div class="circle" id="c2" style="background: #DBEAFE; opacity: 0.5;"></div>
+                    <div class="breath-label" id="breath-text">Breathe in</div>
+                </div>
+            </div>
+
+            <!-- VIEW 3: SUMMARY -->
+            <div class="view-section" id="view-summary">
+                <div class="summary-header">
+                    <div class="summary-icon">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                    </div>
+                    <div class="headline" style="margin:0; font-size:16px;">You're back on track.</div>
+                </div>
+                
+                <div class="body-text" style="margin-bottom: 20px;">
+                    We've paused high-frequency entries for a moment to help you maintain your edge.
+                </div>
+                
+                <button class="btn-primary" onclick="closeWidget()">Back to terminal</button>
+            </div>
+
+        </div>
+    </div>
+
+<script>
+    /* --- TRADING LOGIC (UNCHANGED) --- */
+    const canvas = document.getElementById('candleCanvas');
+    const ctx = canvas.getContext('2d');
+    const priceEl = document.getElementById('livePrice');
+    let candles = [];
+    let currentPrice = 64200.00;
+    const candleCount = 100;
+
+    function initData() {
+        let lastClose = currentPrice;
+        for (let i = 0; i < candleCount; i++) {
+            const open = lastClose + (Math.random() - 0.5) * 80;
+            const close = open + (Math.random() - 0.5) * 80;
+            candles.push({ open, close, high: Math.max(open, close) + Math.random()*40, low: Math.min(open, close) - Math.random()*40 });
+            lastClose = close;
+        }
+    }
+    function resize() { canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight; }
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const allPrices = candles.flatMap(c => [c.high, c.low]);
+        const max = Math.max(...allPrices); const min = Math.min(...allPrices);
+        const range = max - min; const padding = range * 0.1;
+        function getY(p) { return canvas.height - ((p - (min - padding)) / (range + padding * 2)) * canvas.height; }
+        const w = (canvas.width - 10) / candleCount; const cw = w * 0.6;
+        ctx.strokeStyle = '#181818'; ctx.lineWidth = 1;
+        for(let i=0; i<10; i++) { let y = (canvas.height/10)*i; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke(); }
+        candles.forEach((c, i) => {
+            const x = i * w;
+            const yO = getY(c.open); const yC = getY(c.close);
+            const color = c.close >= c.open ? '#00E396' : '#FF4560';
+            ctx.strokeStyle = color; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(x + cw/2, getY(c.high)); ctx.lineTo(x + cw/2, getY(c.low)); ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.fillRect(x, Math.min(yO, yC), cw, Math.max(Math.abs(yO - yC), 1));
+        });
+    }
+    function update() {
+        const last = candles[candles.length-1];
+        last.close += (Math.random()-0.5)*35; 
+        last.high = Math.max(last.high, last.close); last.low = Math.min(last.low, last.close);
+        currentPrice = last.close;
+        priceEl.innerText = currentPrice.toFixed(2);
+        updateOrderBook(); draw();
+    }
+    function updateOrderBook() {
+        const ob = document.getElementById('orderBook');
+        let h = '';
+        for(let i=0; i<8; i++) h += `<div class="row" style="color:#FF4560"><span>${(currentPrice+(8-i)).toFixed(1)}</span><span>${(Math.random()*20).toFixed(2)}</span></div>`;
+        h += `<div class="row" style="border-top:1px solid #333; border-bottom:1px solid #333; color:#fff; padding:5px 0;">${currentPrice.toFixed(1)}</div>`;
+        for(let i=0; i<8; i++) h += `<div class="row" style="color:#00E396"><span>${(currentPrice-(i+1)).toFixed(1)}</span><span>${(Math.random()*20).toFixed(2)}</span></div>`;
+        ob.innerHTML = h;
+    }
+    function exec(s) {
+        const h = document.getElementById('tradeHistory');
+        const d = document.createElement('div'); d.className = 'row';
+        d.innerHTML = `<span style="color:${s==='BUY'?'#00E396':'#FF4560'}">${s}</span><span style="color:#fff">${currentPrice.toFixed(1)}</span>`;
+        h.prepend(d);
+    }
+    setInterval(() => { const l = candles[candles.length-1]; candles.push({open:l.close, close:l.close, high:l.close, low:l.close}); candles.shift(); }, 1000);
+    initData(); window.onresize = resize; resize(); setInterval(update, 60);
+
+    /* --- WIDGET LOGIC --- */
+    let isActive = false;
+
+    document.addEventListener('keydown', (e) => {
+        if((e.key === 'p' || e.key === 'P') && !isActive) triggerWidget();
+    });
+
+    function triggerWidget() {
+        isActive = true;
+        document.getElementById('widget-container').style.display = 'block';
+        const card = document.getElementById('main-card');
+        
+        document.getElementById('view-checkin').classList.add('active');
+        document.getElementById('view-breath').classList.remove('active');
+        document.getElementById('view-summary').classList.remove('active');
+        
+        setTimeout(() => { card.classList.add('active'); }, 10);
+    }
+
+    function startBreathing() {
+        document.getElementById('view-checkin').classList.remove('active');
+        document.getElementById('view-breath').classList.add('active');
+        
+        document.getElementById('app').style.filter = 'blur(6px) grayscale(40%)';
+
+        const c1 = document.getElementById('c1');
+        const c2 = document.getElementById('c2');
+        const txt = document.getElementById('breath-text');
+
+        // Animation Loop (JS driven for control)
+        c1.style.transition = "all 4s ease-in-out";
+        c2.style.transition = "all 4s ease-in-out";
+        
+        // Reset
+        c1.style.transform = "scale(1)";
+        c2.style.transform = "scale(1)";
+
+        setTimeout(() => {
+            // Inhale
+            txt.innerText = "Breathe in...";
+            c1.style.transform = "scale(6)"; 
+            c2.style.transform = "scale(8)"; 
+        }, 100);
+
+        setTimeout(() => {
+            // Exhale
+            txt.innerText = "Breathe out...";
+            c1.style.transform = "scale(1)"; 
+            c2.style.transform = "scale(1)"; 
+        }, 4100);
+
+        setTimeout(() => {
+            document.getElementById('view-breath').classList.remove('active');
+            document.getElementById('view-summary').classList.add('active');
+        }, 8200);
+    }
+
+    function closeWidget() {
+        document.getElementById('main-card').classList.remove('active');
+        document.getElementById('app').style.filter = 'none';
+        setTimeout(() => {
+            document.getElementById('widget-container').style.display = 'none';
+            isActive = false;
+        }, 500);
+    }
+</script>
+</body>
+</html>

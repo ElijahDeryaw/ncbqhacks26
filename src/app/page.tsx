@@ -61,7 +61,7 @@ export default function LoginPage() {
               boxShadow: `0 2px 8px oklch(55% 0.18 250 / 0.3)`
             }}
           />
-          <span className="text-xl font-bold tracking-tight" style={{ color: colors.gray900 }}>radr</span>
+          <span className="text-xl font-bold tracking-tight" style={{ color: colors.gray900 }}>NeuroTrade</span>
         </motion.div>
 
         <motion.div
