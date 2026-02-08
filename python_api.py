@@ -113,27 +113,40 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     df = pd.DataFrame(body['trades'])
 
-                # 1. Take the most recent 100 trades for analysis
-                analysis_df = df.tail(100).copy()
-                
-                # 2. Extract features
-                features_dict = extract_features(analysis_df)
-                
-                # 3. CRITICAL: Convert to DataFrame and REORDER COLUMNS
-                # This ensures features are in the exact order the model was trained on
-                feat_df = pd.DataFrame([features_dict])
-                feat_df = feat_df[FEATURE_COLUMNS] 
-                
-                # 4. Predict
-                proba = model.predict_proba(feat_df)[0]
-                pred_idx = int(model.predict(feat_df)[0])
-                
+                # Sliding window inference — matches test.py exactly
+                WINDOW = 100
+                STEP = 100
+                n = len(df)
+
+                if n >= WINDOW:
+                    all_preds = []
+                    all_probas = []
+                    last_features = None
+                    for start in range(0, n - WINDOW + 1, STEP):
+                        window_df = df.iloc[start:start + WINDOW].copy()
+                        f = extract_features(window_df)
+                        feat_df = pd.DataFrame([f])[FEATURE_COLUMNS]
+                        p = model.predict_proba(feat_df)[0]
+                        all_preds.append(int(model.predict(feat_df)[0]))
+                        all_probas.append(p)
+                        last_features = f
+                    # Dominant prediction across all windows
+                    pred_idx = int(pd.Series(all_preds).mode()[0])
+                    proba = np.mean(all_probas, axis=0)
+                    features_dict = last_features
+                else:
+                    # Fallback for small files
+                    features_dict = extract_features(df)
+                    feat_df = pd.DataFrame([features_dict])[FEATURE_COLUMNS]
+                    proba = model.predict_proba(feat_df)[0]
+                    pred_idx = int(model.predict(feat_df)[0])
+
                 result = {
                     'status': 'success',
                     'prediction': LABEL_MAP[pred_idx],
                     'confidence': float(np.max(proba)),
                     'probabilities': {LABEL_MAP[i]: float(p) for i, p in enumerate(proba)},
-                    'features': features_dict # Return for debugging
+                    'features': features_dict
                 }
 
                 self.send_response(200)
