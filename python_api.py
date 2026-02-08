@@ -8,6 +8,7 @@ import joblib
 import pandas as pd
 import numpy as np
 from scipy.stats import skew
+import io
 import os
 
 MODEL_PATH = r'C:\Users\Elijah\Downloads\trading_datasets\final_bias_detector.pkl'
@@ -69,14 +70,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if self.path == '/predict':
+        if self.path in ('/predict', '/predict_from_csv'):
             try:
                 length = int(self.headers['Content-Length'])
                 body = json.loads(self.rfile.read(length))
-                trades = body['trades']
-                # Use last 100 trades (model trained on 100-trade windows)
-                window = trades[-100:] if len(trades) >= 100 else trades
-                df = pd.DataFrame(window)
+
+                if self.path == '/predict_from_csv':
+                    # Read full unfiltered CSV so Python gets all rows
+                    csv_text = body['csv_text']
+                    df = pd.read_csv(io.StringIO(csv_text))
+                    # Use last 100 trades (model trained on 100-trade windows)
+                    df = df.tail(100) if len(df) >= 100 else df
+                else:
+                    trades = body['trades']
+                    window = trades[-100:] if len(trades) >= 100 else trades
+                    df = pd.DataFrame(window)
+
                 features = extract_features(df)
                 feat_df = pd.DataFrame([features])
                 proba = model.predict_proba(feat_df)[0]

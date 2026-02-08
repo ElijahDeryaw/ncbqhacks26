@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
 import {
   Bell,
@@ -55,6 +55,12 @@ interface PsychResult {
   features: Record<string, number>;
 }
 
+interface ActionState {
+  phase: "idle" | "confirming" | "counting" | "done";
+  countdown?: number;
+  inputValue?: string;
+}
+
 const PSYCH_CONFIG: Record<
   PsychType,
   { title: string; description: string; riskScore: number; color: string }
@@ -89,6 +95,87 @@ const PSYCH_CONFIG: Record<
   },
 };
 
+const RECOMMENDED_ACTIONS: Record<
+  PsychType,
+  Array<{
+    title: string;
+    description: (f: Record<string, number>) => string;
+    buttonLabel: string;
+    behavior: "countdown" | "confirm" | "toggle";
+    confirmDefault?: (f: Record<string, number>) => string;
+  }>
+> = {
+  calm: [
+    {
+      title: "Scale Conviction",
+      description: (f) =>
+        `Win rate at ${Math.round(f.win_rate * 100)}% is solid. Consider +10% size on A-setups.`,
+      buttonLabel: "Apply",
+      behavior: "toggle",
+    },
+    {
+      title: "Log Strategy",
+      description: () =>
+        "Your discipline is working. Document current rules to lock in the edge.",
+      buttonLabel: "Log",
+      behavior: "toggle",
+    },
+  ],
+  loss_averse: [
+    {
+      title: "Hard Stop Reset",
+      description: (f) =>
+        `Your losses are ${f.hope_ratio.toFixed(1)}x larger than wins. Reset stop to -1%.`,
+      buttonLabel: "Set",
+      behavior: "confirm",
+      confirmDefault: () => "-1%",
+    },
+    {
+      title: "Cut Losers Early",
+      description: (f) =>
+        `Longest losing streak: ${Math.round(f.max_loss_streak)} trades. Auto-exit at -2R.`,
+      buttonLabel: "Enable",
+      behavior: "toggle",
+    },
+  ],
+  overtrader: [
+    {
+      title: "Cool-down Period",
+      description: (f) => {
+        const tph = Math.round(Math.expm1(f.log_intensity));
+        return `~${tph} trades/hr detected. Take a 5m break between clusters.`;
+      },
+      buttonLabel: "Commit",
+      behavior: "countdown",
+    },
+    {
+      title: "Trade Limit",
+      description: () => "Cap entries at 10/hr to filter low-conviction setups.",
+      buttonLabel: "Set",
+      behavior: "confirm",
+      confirmDefault: () => "10 / hr",
+    },
+  ],
+  revenge: [
+    {
+      title: "Position Cap",
+      description: (f) =>
+        `Sizing ${f.size_after_loss.toFixed(1)}x normal after losses. Cap at 0.5x until flat.`,
+      buttonLabel: "Set",
+      behavior: "confirm",
+      confirmDefault: () => "0.5x",
+    },
+    {
+      title: "Hard Stop Reset",
+      description: (f) =>
+        `Losses are ${f.hope_ratio.toFixed(1)}x avg win. Set hard stop at -1%.`,
+      buttonLabel: "Set",
+      behavior: "confirm",
+      confirmDefault: () => "-1%",
+    },
+  ],
+};
+
 const colors = {
   primary500: "oklch(55% 0.18 250)",
   primary600: "oklch(48% 0.18 250)",
@@ -119,22 +206,11 @@ const itemVar = {
   },
 };
 
-async function predictPsychology(trades: TradeRow[]): Promise<PsychResult> {
-  const response = await fetch("http://localhost:8001/predict", {
+async function predictPsychology(csvText: string): Promise<PsychResult> {
+  const response = await fetch("http://localhost:8001/predict_from_csv", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      trades: trades.map((t) => ({
-        timestamp: t.timestamp.toISOString(),
-        asset: t.asset,
-        side: t.side,
-        quantity: t.quantity,
-        entry_price: t.entry_price,
-        exit_price: t.exit_price,
-        profit_loss: t.profit_loss,
-        balance: t.balance,
-      })),
-    }),
+    body: JSON.stringify({ csv_text: csvText }),
   });
   return response.json() as Promise<PsychResult>;
 }
@@ -248,6 +324,67 @@ export default function DashboardPage() {
   const [psych, setPsych] = useState<PsychResult | null>(null);
   const [psychLoading, setPsychLoading] = useState(false);
   const [psychError, setPsychError] = useState(false);
+  const [actionStates, setActionStates] = useState<Record<string, ActionState>>(
+    {}
+  );
+
+  // Reset action states when a new prediction comes in
+  useEffect(() => {
+    setActionStates({});
+  }, [psych]);
+
+  // Tick all active countdowns every second
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActionStates((prev) => {
+        const hasActive = Object.values(prev).some(
+          (s) => s.phase === "counting" && (s.countdown ?? 0) > 0
+        );
+        if (!hasActive) return prev;
+        const next = { ...prev };
+        for (const key of Object.keys(next)) {
+          const s = next[key];
+          if (s.phase === "counting" && s.countdown !== undefined) {
+            const remaining = s.countdown - 1;
+            next[key] = {
+              ...s,
+              countdown: remaining,
+              phase: remaining <= 0 ? "done" : "counting",
+            };
+          }
+        }
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleAction = useCallback(
+    (
+      key: string,
+      behavior: "countdown" | "confirm" | "toggle",
+      features: Record<string, number>,
+      confirmDefault?: (f: Record<string, number>) => string
+    ) => {
+      if (behavior === "countdown") {
+        setActionStates((prev) => ({
+          ...prev,
+          [key]: { phase: "counting", countdown: 300 },
+        }));
+      } else if (behavior === "confirm") {
+        setActionStates((prev) => ({
+          ...prev,
+          [key]: {
+            phase: "confirming",
+            inputValue: confirmDefault?.(features) ?? "",
+          },
+        }));
+      } else {
+        setActionStates((prev) => ({ ...prev, [key]: { phase: "done" } }));
+      }
+    },
+    []
+  );
 
   const handleLogout = () => router.push("/");
 
@@ -261,7 +398,8 @@ export default function DashboardPage() {
       const text = e.target?.result as string;
       const parsed = parseCSV(text);
       setTrades(parsed);
-      predictPsychology(parsed)
+      // Pass raw CSV text so Python reads the full unfiltered file
+      predictPsychology(text)
         .then((result) => {
           setPsych(result);
           setPsychLoading(false);
@@ -293,7 +431,6 @@ export default function DashboardPage() {
   );
 
   const chartData = trades ? buildChartData(trades, 20) : [];
-  const histBars = trades ? buildHistogramBars(trades, 24) : [];
   const recentTrades = trades ? trades.slice(-5).reverse() : [];
   const lastBalance = trades ? trades[trades.length - 1]?.balance ?? 0 : 0;
 
@@ -594,66 +731,6 @@ export default function DashboardPage() {
 
                 {/* Insight Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Trading Rate */}
-                  <motion.div
-                    variants={itemVar}
-                    className="bg-white rounded-[20px] p-6 border border-slate-100 shadow-sm hover:shadow-md transition-all group"
-                  >
-                    <div className="flex justify-between items-start mb-6">
-                      <h3 className="text-lg font-medium text-slate-900">
-                        Trading Rate
-                      </h3>
-                      <button className="flex items-center gap-1 px-3 py-1 bg-slate-50 border border-slate-100 rounded-full text-xs font-medium text-slate-500 group-hover:text-indigo-600 transition-colors">
-                        Details <ChevronRight size={12} />
-                      </button>
-                    </div>
-                    <div className="flex items-end justify-between h-20 w-full px-1 gap-[2px]">
-                      {histBars.map((bar, i) => (
-                        <div
-                          key={i}
-                          className="flex-1 rounded-t-[1px] transition-all duration-700 ease-out"
-                          style={{
-                            height: `${bar.height}%`,
-                            backgroundColor:
-                              bar.buyRatio > 0.5
-                                ? "#10B981"
-                                : bar.buyRatio < 0.5
-                                ? "#F87171"
-                                : "#94A3B8",
-                            opacity: 0.75,
-                          }}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex justify-between mt-4 items-center">
-                      <div className="flex gap-4">
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
-                          <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-                            Buy
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <div className="w-2 h-2 rounded-full bg-red-400"></div>
-                          <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-                            Sell
-                          </span>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-medium text-slate-400">
-                        {trades.length.toLocaleString()} total trades
-                      </span>
-                    </div>
-                    <div className="flex justify-between mt-3 px-1">
-                      <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-                        Start
-                      </span>
-                      <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">
-                        End
-                      </span>
-                    </div>
-                  </motion.div>
-
                   {/* Psychology Card */}
                   <motion.div
                     variants={itemVar}
@@ -771,6 +848,167 @@ export default function DashboardPage() {
                       <div className="flex items-center justify-center h-28">
                         <span className="text-sm text-slate-300">
                           Upload data to analyze
+                        </span>
+                      </div>
+                    )}
+                  </motion.div>
+
+                  {/* Recommended Actions */}
+                  <motion.div
+                    variants={itemVar}
+                    className="bg-white rounded-[20px] p-6 border border-slate-100 shadow-sm hover:shadow-md transition-all"
+                  >
+                    <div className="flex justify-between items-start mb-6">
+                      <h3 className="text-lg font-medium text-slate-900">
+                        Recommended Actions
+                      </h3>
+                    </div>
+                    {psychLoading ? (
+                      <div className="flex items-center justify-center h-28 gap-3">
+                        <div className="w-5 h-5 border-2 border-slate-200 border-t-slate-500 rounded-full animate-spin" />
+                        <span className="text-sm text-slate-400">
+                          Generating actions...
+                        </span>
+                      </div>
+                    ) : psychError ? (
+                      <div className="flex flex-col items-center justify-center h-28 gap-1 text-center">
+                        <span className="text-sm font-medium text-slate-500">
+                          Python API unavailable
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          Run{" "}
+                          <code className="font-mono bg-slate-50 px-1 rounded">
+                            python python_api.py
+                          </code>{" "}
+                          to enable ML analysis
+                        </span>
+                      </div>
+                    ) : psych ? (
+                      <div className="space-y-3">
+                        {RECOMMENDED_ACTIONS[psych.prediction].map(
+                          (action, i) => {
+                            const key = `${psych.prediction}-${i}`;
+                            const state = actionStates[key] ?? {
+                              phase: "idle",
+                            };
+                            const color =
+                              PSYCH_CONFIG[psych.prediction].color;
+                            return (
+                              <div
+                                key={i}
+                                className="p-3 rounded-xl bg-slate-50 border border-slate-100"
+                                style={{
+                                  borderLeftColor: color,
+                                  borderLeftWidth: 3,
+                                }}
+                              >
+                                <div className="flex items-start justify-between gap-4">
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-semibold text-slate-800">
+                                      {action.title}
+                                    </p>
+                                    <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+                                      {action.description(psych.features)}
+                                    </p>
+                                  </div>
+                                  <div className="flex-shrink-0">
+                                    {state.phase === "idle" && (
+                                      <button
+                                        onClick={() =>
+                                          handleAction(
+                                            key,
+                                            action.behavior,
+                                            psych.features,
+                                            action.confirmDefault
+                                          )
+                                        }
+                                        className="px-3 py-1 text-xs font-semibold rounded-lg transition-all hover:opacity-80"
+                                        style={{
+                                          backgroundColor: color + "20",
+                                          color,
+                                        }}
+                                      >
+                                        {action.buttonLabel}
+                                      </button>
+                                    )}
+                                    {state.phase === "counting" && (
+                                      <span
+                                        className="text-sm font-bold tabular-nums"
+                                        style={{ color }}
+                                      >
+                                        {String(
+                                          Math.floor(
+                                            (state.countdown ?? 0) / 60
+                                          )
+                                        ).padStart(2, "0")}
+                                        :
+                                        {String(
+                                          (state.countdown ?? 0) % 60
+                                        ).padStart(2, "0")}
+                                      </span>
+                                    )}
+                                    {(state.phase === "confirming" ||
+                                      state.phase === "done") && (
+                                      <span
+                                        className="text-xs font-semibold"
+                                        style={{ color }}
+                                      >
+                                        {state.phase === "done"
+                                          ? "✓ Done"
+                                          : ""}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                {state.phase === "counting" && (
+                                  <div className="mt-2 w-full h-1 bg-slate-200 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full transition-all duration-1000"
+                                      style={{
+                                        width: `${((300 - (state.countdown ?? 0)) / 300) * 100}%`,
+                                        backgroundColor: color,
+                                      }}
+                                    />
+                                  </div>
+                                )}
+                                {state.phase === "confirming" && (
+                                  <div className="flex items-center gap-2 mt-2">
+                                    <input
+                                      value={state.inputValue ?? ""}
+                                      onChange={(e) =>
+                                        setActionStates((prev) => ({
+                                          ...prev,
+                                          [key]: {
+                                            ...prev[key],
+                                            inputValue: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-slate-300"
+                                    />
+                                    <button
+                                      onClick={() =>
+                                        setActionStates((prev) => ({
+                                          ...prev,
+                                          [key]: { phase: "done" },
+                                        }))
+                                      }
+                                      className="px-3 py-1 text-xs font-semibold rounded-lg text-white transition-all hover:opacity-80"
+                                      style={{ backgroundColor: color }}
+                                    >
+                                      Confirm
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-center h-28">
+                        <span className="text-sm text-slate-300">
+                          Upload data to see recommendations
                         </span>
                       </div>
                     )}
