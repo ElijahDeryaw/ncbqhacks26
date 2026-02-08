@@ -86,22 +86,20 @@ export default function FloatingDashboard() {
   const rotateX = useSpring(useTransform(y, [-0.5, 0.5], [10, -10]), { stiffness: 150, damping: 20 });
   const rotateY = useSpring(useTransform(x, [-0.5, 0.5], [-10, 10]), { stiffness: 150, damping: 20 });
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const xPct = mouseX / width - 0.5;
-    const yPct = mouseY / height - 0.5;
-    x.set(xPct);
-    y.set(yPct);
-  };
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      const xPct = e.clientX / window.innerWidth - 0.5;
+      const yPct = e.clientY / window.innerHeight - 0.5;
+      x.set(xPct);
+      y.set(yPct);
+    };
+    window.addEventListener("mousemove", handleMouseMove);
+    return () => window.removeEventListener("mousemove", handleMouseMove);
+  }, [x, y]);
 
   return (
     <div
       className="hidden lg:flex lg:w-[55%] bg-gray-50 relative p-12 overflow-hidden items-center justify-center"
-      onMouseMove={handleMouseMove}
     >
       {/* Abstract Background Grid */}
       <div className="absolute inset-0 z-0 opacity-[0.05]"

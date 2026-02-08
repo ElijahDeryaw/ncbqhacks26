@@ -3,7 +3,8 @@
     "allow": [
       "Bash(dir:*)",
       "Bash(Get-Content \"C:\\\\Users\\\\Elijah\\\\Downloads\\\\trading_datasets\\\\overtrader.csv\" -Head 5)",
-      "Bash(npx shadcn@latest add:*)"
+      "Bash(npx shadcn@latest add:*)",
+      "Bash(npm install:*)"
     ]
   }
 }

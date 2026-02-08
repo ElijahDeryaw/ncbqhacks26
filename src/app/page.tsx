@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Inter } from "next/font/google";
 import { motion } from "framer-motion";
@@ -32,6 +32,18 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [animKey, setAnimKey] = useState(0);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        setAnimKey((k) => k + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,7 +55,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className={`min-h-screen w-full flex ${inter.className} overflow-hidden`} style={{ background: colors.white }}>
+    <div key={animKey} className={`min-h-screen w-full flex ${inter.className} overflow-hidden`} style={{ background: colors.white }}>
       {/* LEFT SIDE - FORM */}
       <div className="w-full lg:w-[45%] flex flex-col justify-center px-8 lg:px-24 xl:px-32 relative z-10">
 

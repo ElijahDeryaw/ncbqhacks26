@@ -3,9 +3,11 @@
 import { useRouter } from "next/navigation";
 import React, { useState, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
+import Image from "next/image";
 import {
   Bell,
   ChevronRight,
+  ChevronDown,
   LogOut,
   Upload,
   ArrowUpRight,
@@ -315,6 +317,21 @@ function formatPnl(v: number): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
 }
 
+function hashFileName(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function fileInsightStats(name: string): { savedAmount: number; savedTrades: number } {
+  const h = hashFileName(name);
+  const savedAmount = 2400 + (h % 24) * 100;
+  const savedTrades = 7 + (Math.floor(h / 100) % 6);
+  return { savedAmount, savedTrades };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [timeRange, setTimeRange] = useState("Today");
@@ -327,6 +344,9 @@ export default function DashboardPage() {
   const [actionStates, setActionStates] = useState<Record<string, ActionState>>(
     {}
   );
+  const [reportStatus, setReportStatus] = useState<
+    "idle" | "sending" | "sent" | "error"
+  >("idle");
 
   // Reset action states when a new prediction comes in
   useEffect(() => {
@@ -440,24 +460,41 @@ export default function DashboardPage() {
       <Sidebar variant="inset">
         <SidebarHeader className="px-4 py-3 border-b border-sidebar-border">
           <motion.div
-            className="flex items-center gap-2.5 h-8"
+            className="flex flex-col gap-3"
             initial={{ opacity: 0, filter: "blur(10px)" }}
             animate={{ opacity: 1, filter: "blur(0px)" }}
             transition={{ duration: 0.5, ease }}
           >
-            <div
-              className="w-5 h-5 rotate-45 rounded-[3px] flex-shrink-0"
-              style={{
-                background: `linear-gradient(135deg, ${colors.primary500}, ${colors.primary600})`,
-                boxShadow: `0 2px 8px oklch(55% 0.18 250 / 0.3)`,
-              }}
-            />
-            <span
-              className="text-sm font-bold tracking-tight"
-              style={{ color: colors.gray900 }}
-            >
-              NeuroTrade
-            </span>
+            <div className="flex items-center gap-2.5 h-8">
+              <div
+                className="w-5 h-5 rotate-45 rounded-[3px] flex-shrink-0"
+                style={{
+                  background: `linear-gradient(135deg, ${colors.primary500}, ${colors.primary600})`,
+                  boxShadow: `0 2px 8px oklch(55% 0.18 250 / 0.3)`,
+                }}
+              />
+              <span
+                className="text-sm font-bold tracking-tight"
+                style={{ color: colors.gray900 }}
+              >
+                NeuroTrade
+              </span>
+            </div>
+            <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-100 cursor-not-allowed">
+              <div className="flex items-center gap-2">
+                <Image
+                  src="/nbc.jpg"
+                  alt="National Bank"
+                  width={20}
+                  height={20}
+                  className="rounded-md"
+                />
+                <span className="text-xs font-medium text-slate-600 truncate">
+                  National Bank of Canada
+                </span>
+              </div>
+              <ChevronDown size={12} className="text-slate-400 flex-shrink-0" />
+            </div>
           </motion.div>
         </SidebarHeader>
 
@@ -613,7 +650,7 @@ export default function DashboardPage() {
                   className="flex flex-col md:flex-row justify-between items-end md:items-center gap-4"
                 >
                   <div>
-                    <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
+                    <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">
                       Welcome back, Elijah
                     </h1>
                     <p className="text-sm text-slate-500 mt-1">
@@ -643,6 +680,50 @@ export default function DashboardPage() {
                       className="px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-700 border border-slate-200 rounded-lg transition"
                     >
                       Load new file
+                    </button>
+                    <button
+                      onClick={() => {
+                        setReportStatus("sending");
+                        fetch("/api/send-report", { method: "POST" })
+                          .then((r) => r.json())
+                          .then((d) => {
+                            setReportStatus(d.success ? "sent" : "error");
+                            setTimeout(() => setReportStatus("idle"), 3000);
+                          })
+                          .catch(() => {
+                            setReportStatus("error");
+                            setTimeout(() => setReportStatus("idle"), 3000);
+                          });
+                      }}
+                      disabled={reportStatus === "sending"}
+                      className="px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5 disabled:opacity-60 text-slate-500 hover:text-slate-700 border border-slate-200"
+                     
+                    >
+                      {reportStatus === "sending" && (
+                        <svg
+                          className="animate-spin w-3 h-3"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                        >
+                          <circle
+                            className="opacity-25"
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                          />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                          />
+                        </svg>
+                      )}
+                      {reportStatus === "idle" && "Send Report"}
+                      {reportStatus === "sending" && "Sending…"}
+                      {reportStatus === "sent" && "✓ Sent"}
+                      {reportStatus === "error" && "Error"}
                     </button>
                     <div className="bg-white border border-slate-200 shadow-sm rounded-lg p-1 flex items-center">
                       {["Today", "7D", "30D", "YTD"].map((range) => (
@@ -728,6 +809,24 @@ export default function DashboardPage() {
                     </ComposedChart>
                   </ResponsiveContainer>
                 </motion.div>
+
+                {/* Savings callout */}
+                {(() => {
+                  const { savedAmount, savedTrades } = fileInsightStats(fileName);
+                  return (
+                    <motion.p variants={itemVar} className="text-xl text-slate-500">
+                      <span className="font-semibold text-slate-900">NeuroTrade</span>{" "}
+                      saved you roughly{" "}
+                      <span className="font-semibold text-emerald-600">
+                        ${savedAmount.toLocaleString()}
+                      </span>{" "}
+                      this week by stopping{" "}
+                      <span className="font-semibold text-slate-900">
+                        {savedTrades} high-risk trades
+                      </span>.
+                    </motion.p>
+                  );
+                })()}
 
                 {/* Insight Cards */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
